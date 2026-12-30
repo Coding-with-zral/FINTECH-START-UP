@@ -1,0 +1,241 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated user profile (PII strictly owner-only).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "createdAt"]
+    },
+    "UserChamaMembership": {
+      "title": "UserChamaMembership",
+      "description": "Owner-scoped index of chamas the user belongs to.",
+      "type": "object",
+      "properties": {
+        "chamaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chamaName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["Chairperson", "Treasurer", "Secretary", "Member"] },
+        "county": { "type": "string", "maxLength": 80 },
+        "inviteCode": { "type": "string", "maxLength": 32 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chamaId", "chamaName", "role", "joinedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Direct-lookup join code mapping to a chama workspace.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "chamaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chamaName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "chamaId", "chamaName", "ownerId", "active", "createdAt"]
+    },
+    "Chama": {
+      "title": "Chama",
+      "description": "Multi-tenant chama group workspace.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "county": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "currency": { "type": "string", "enum": ["KES", "UGX", "TZS", "USD"] },
+        "paybill": { "type": "string", "maxLength": 24 },
+        "accountCode": { "type": "string", "maxLength": 40 },
+        "monthlyTarget": { "type": "number" },
+        "welfareTarget": { "type": "number" },
+        "inviteCode": { "type": "string", "minLength": 4, "maxLength": 32, "pattern": "^[A-Z0-9\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "county", "currency", "monthlyTarget", "welfareTarget", "inviteCode", "ownerId", "createdAt", "updatedAt"]
+    },
+    "ChamaMember": {
+      "title": "ChamaMember",
+      "description": "Member register entry inside a chama.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "role": { "type": "string", "enum": ["Chairperson", "Treasurer", "Secretary", "Member"] },
+        "monthlyTarget": { "type": "number" },
+        "status": { "type": "string", "enum": ["ACTIVE", "INACTIVE"] },
+        "linkedUid": { "type": "string", "maxLength": 128 },
+        "inviteCode": { "type": "string", "maxLength": 32 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "fullName", "role", "monthlyTarget", "status", "createdBy", "createdAt"]
+    },
+    "Contribution": {
+      "title": "Contribution",
+      "description": "Table-banking or welfare contribution ledger record.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "period": { "type": "string", "pattern": "^\\d{4}-\\d{2}$", "maxLength": 7 },
+        "fund": { "type": "string", "enum": ["TABLE_BANKING", "WELFARE", "FINE"] },
+        "amount": { "type": "number" },
+        "channel": { "type": "string", "enum": ["M-PESA Paybill", "M-PESA STK", "Bank Transfer", "Cash"] },
+        "reference": { "type": "string", "maxLength": 48 },
+        "status": { "type": "string", "enum": ["PAID", "PARTIAL", "PENDING"] },
+        "note": { "type": "string", "maxLength": 240 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "memberName", "period", "fund", "amount", "channel", "reference", "status", "recordedBy", "createdAt"]
+    },
+    "MerryGoRoundEntry": {
+      "title": "MerryGoRoundEntry",
+      "description": "Rotational fund queue entry and M-PESA payout record.",
+      "type": "object",
+      "properties": {
+        "position": { "type": "number" },
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "amount": { "type": "number" },
+        "scheduledDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["QUEUED", "NEXT", "DISBURSED"] },
+        "reference": { "type": "string", "maxLength": 48 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["position", "memberId", "memberName", "amount", "scheduledDate", "status", "reference", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Member loan with guarantors, AI risk score, and repayment balance.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "amount": { "type": "number" },
+        "amountRepaid": { "type": "number" },
+        "interestRate": { "type": "number" },
+        "termMonths": { "type": "number" },
+        "aiScore": { "type": "number" },
+        "guarantorNames": { "type": "string", "maxLength": 240 },
+        "purpose": { "type": "string", "maxLength": 240 },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["ACTIVE", "REPAID", "REJECTED"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "memberName", "amount", "amountRepaid", "interestRate", "termMonths", "aiScore", "purpose", "dueDate", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "WelfareClaim": {
+      "title": "WelfareClaim",
+      "description": "Benevolent and emergency welfare payout request.",
+      "type": "object",
+      "properties": {
+        "memberId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "memberName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Hospital", "Funeral", "Maternity", "Emergency"] },
+        "amount": { "type": "number" },
+        "description": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "DISBURSED", "REJECTED"] },
+        "reference": { "type": "string", "maxLength": 48 },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberId", "memberName", "category", "amount", "description", "status", "reference", "createdBy", "createdAt", "updatedAt"]
+    },
+    "Meeting": {
+      "title": "Meeting",
+      "description": "Group meeting schedule, minutes, and fine rules.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "scheduledDate": { "type": "string", "maxLength": 20 },
+        "location": { "type": "string", "maxLength": 160 },
+        "agenda": { "type": "string", "maxLength": 600 },
+        "fineLate": { "type": "number" },
+        "fineAbsent": { "type": "number" },
+        "attendeeCount": { "type": "number" },
+        "finesTotal": { "type": "number" },
+        "status": { "type": "string", "enum": ["SCHEDULED", "COMPLETED"] },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "scheduledDate", "location", "fineLate", "fineAbsent", "attendeeCount", "finesTotal", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "LiteracyModule": {
+      "title": "LiteracyModule",
+      "description": "Financial literacy lesson or coaching session assigned by a chama.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "track": { "type": "string", "enum": ["Resource Pooling", "Investing", "Credit & Loans", "Bookkeeping", "Welfare Planning"] },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 800 },
+        "facilitator": { "type": "string", "maxLength": 120 },
+        "durationMinutes": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "track", "summary", "durationMinutes", "createdBy", "createdAt"]
+    },
+    "LiteracyProgress": {
+      "title": "LiteracyProgress",
+      "description": "Private member progress on a financial literacy lesson.",
+      "type": "object",
+      "properties": {
+        "moduleId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chamaId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["IN_PROGRESS", "COMPLETED"] },
+        "notes": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["moduleId", "chamaId", "status", "updatedAt"]
+    },
+    "ResearchStudy": {
+      "title": "ResearchStudy",
+      "description": "Microfinance field research observation and policy insight record.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "theme": { "type": "string", "enum": ["Savings Behavior", "Credit Risk", "Digital Payments", "Welfare Resilience", "Gender & Youth Access"] },
+        "region": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "sampleSize": { "type": "number" },
+        "repaymentRatePct": { "type": "number" },
+        "mobileMoneyUsagePct": { "type": "number" },
+        "keyFinding": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "recommendation": { "type": "string", "maxLength": 600 },
+        "recordedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "theme", "region", "sampleSize", "keyFinding", "recordedBy", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Private user account profile." },
+    "/users/{userId}/chamaMemberships/{chamaId}": { "schema": { "$ref": "#/entities/UserChamaMembership" }, "description": "Index of chamas joined by the user." },
+    "/users/{userId}/literacyProgress/{progressId}": { "schema": { "$ref": "#/entities/LiteracyProgress" }, "description": "User-private literacy module completion records." },
+    "/inviteCodes/{code}": { "schema": { "$ref": "#/entities/InviteCode" }, "description": "Direct lookup join code for chamas." },
+    "/chamas/{chamaId}": { "schema": { "$ref": "#/entities/Chama" }, "description": "Multi-tenant chama workspace root." },
+    "/chamas/{chamaId}/members/{memberId}": { "schema": { "$ref": "#/entities/ChamaMember" }, "description": "Member register and access gate." },
+    "/chamas/{chamaId}/contributions/{contributionId}": { "schema": { "$ref": "#/entities/Contribution" }, "description": "Contributions and ledger deposits." },
+    "/chamas/{chamaId}/merryGoRound/{entryId}": { "schema": { "$ref": "#/entities/MerryGoRoundEntry" }, "description": "Rotational merry-go-round payout queue." },
+    "/chamas/{chamaId}/loans/{loanId}": { "schema": { "$ref": "#/entities/Loan" }, "description": "Member loans and repayments." },
+    "/chamas/{chamaId}/welfareClaims/{claimId}": { "schema": { "$ref": "#/entities/WelfareClaim" }, "description": "Benevolent and medical welfare claims." },
+    "/chamas/{chamaId}/meetings/{meetingId}": { "schema": { "$ref": "#/entities/Meeting" }, "description": "Meeting schedule, minutes, and fines." },
+    "/chamas/{chamaId}/literacyModules/{moduleId}": { "schema": { "$ref": "#/entities/LiteracyModule" }, "description": "Financial literacy curriculum and coaching sessions." },
+    "/chamas/{chamaId}/researchStudies/{studyId}": { "schema": { "$ref": "#/entities/ResearchStudy" }, "description": "Microfinance R&D field studies and findings." }
+  }
+}

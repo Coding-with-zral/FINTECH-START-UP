@@ -1,0 +1,474 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 32 && code.matches('^[A-Z0-9\\-]+$');
+    }
+
+    function isChamaMember(chamaId) {
+      return isSignedIn() && exists(/databases/$(database)/documents/chamas/$(chamaId)/members/$(request.auth.uid));
+    }
+
+    function isChamaOwner(chamaId) {
+      return isSignedIn() && get(/databases/$(database)/documents/chamas/$(chamaId)).data.ownerId == request.auth.uid;
+    }
+
+    function validRole(role) {
+      return role in ['Chairperson', 'Treasurer', 'Secretary', 'Member'];
+    }
+
+    function hasValidJoinInvite(chamaId, data) {
+      return ('inviteCode' in data)
+        && isValidCode(data.inviteCode)
+        && exists(/databases/$(database)/documents/inviteCodes/$(data.inviteCode))
+        && get(/databases/$(database)/documents/inviteCodes/$(data.inviteCode)).data.chamaId == chamaId
+        && get(/databases/$(database)/documents/inviteCodes/$(data.inviteCode)).data.active == true;
+    }
+
+    // --- Entity Validators (Validation Blueprints) ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'createdAt'])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUserMembership(data) {
+      return data.keys().hasAll(['chamaId', 'chamaName', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['chamaId', 'chamaName', 'role', 'county', 'inviteCode', 'joinedAt'])
+        && isValidId(data.chamaId)
+        && data.chamaName is string && data.chamaName.size() >= 1 && data.chamaName.size() <= 120
+        && validRole(data.role)
+        && (!('county' in data) || (data.county is string && data.county.size() <= 80))
+        && (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 32))
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidInviteCode(data) {
+      return data.keys().hasAll(['code', 'chamaId', 'chamaName', 'ownerId', 'active', 'createdAt'])
+        && data.keys().hasOnly(['code', 'chamaId', 'chamaName', 'ownerId', 'active', 'createdAt'])
+        && isValidCode(data.code)
+        && isValidId(data.chamaId)
+        && data.chamaName is string && data.chamaName.size() >= 1 && data.chamaName.size() <= 120
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChama(data) {
+      return data.keys().hasAll(['name', 'county', 'currency', 'monthlyTarget', 'welfareTarget', 'inviteCode', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'county', 'currency', 'paybill', 'accountCode', 'monthlyTarget', 'welfareTarget', 'inviteCode', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.county is string && data.county.size() >= 2 && data.county.size() <= 80
+        && data.currency in ['KES', 'UGX', 'TZS', 'USD']
+        && (!('paybill' in data) || (data.paybill is string && data.paybill.size() <= 24))
+        && (!('accountCode' in data) || (data.accountCode is string && data.accountCode.size() <= 40))
+        && data.monthlyTarget is number && data.monthlyTarget >= 0
+        && data.welfareTarget is number && data.welfareTarget >= 0
+        && isValidCode(data.inviteCode)
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChamaMember(data) {
+      return data.keys().hasAll(['memberId', 'fullName', 'role', 'monthlyTarget', 'status', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['memberId', 'fullName', 'phone', 'role', 'monthlyTarget', 'status', 'linkedUid', 'inviteCode', 'createdBy', 'createdAt'])
+        && isValidId(data.memberId)
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 120
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
+        && validRole(data.role)
+        && data.monthlyTarget is number && data.monthlyTarget >= 0
+        && data.status in ['ACTIVE', 'INACTIVE']
+        && (!('linkedUid' in data) || (data.linkedUid is string && data.linkedUid.size() <= 128))
+        && (!('inviteCode' in data) || (data.inviteCode is string && data.inviteCode.size() <= 32))
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContribution(data) {
+      return data.keys().hasAll(['memberId', 'memberName', 'period', 'fund', 'amount', 'channel', 'reference', 'status', 'recordedBy', 'createdAt'])
+        && data.keys().hasOnly(['memberId', 'memberName', 'period', 'fund', 'amount', 'channel', 'reference', 'status', 'note', 'recordedBy', 'createdAt'])
+        && isValidId(data.memberId)
+        && data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120
+        && data.period is string && data.period.size() == 7 && data.period.matches('^\\d{4}-\\d{2}$')
+        && data.fund in ['TABLE_BANKING', 'WELFARE', 'FINE']
+        && data.amount is number && data.amount > 0
+        && data.channel in ['M-PESA Paybill', 'M-PESA STK', 'Bank Transfer', 'Cash']
+        && data.reference is string && data.reference.size() <= 48
+        && data.status in ['PAID', 'PARTIAL', 'PENDING']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 240))
+        && data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMerryGoRound(data) {
+      return data.keys().hasAll(['position', 'memberId', 'memberName', 'amount', 'scheduledDate', 'status', 'reference', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['position', 'memberId', 'memberName', 'phone', 'amount', 'scheduledDate', 'status', 'reference', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.position is number && data.position >= 1
+        && isValidId(data.memberId)
+        && data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 24))
+        && data.amount is number && data.amount > 0
+        && data.scheduledDate is string && data.scheduledDate.size() <= 20
+        && data.status in ['QUEUED', 'NEXT', 'DISBURSED']
+        && data.reference is string && data.reference.size() <= 48
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLoan(data) {
+      return data.keys().hasAll(['memberId', 'memberName', 'amount', 'amountRepaid', 'interestRate', 'termMonths', 'aiScore', 'purpose', 'dueDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['memberId', 'memberName', 'amount', 'amountRepaid', 'interestRate', 'termMonths', 'aiScore', 'guarantorNames', 'purpose', 'dueDate', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.memberId)
+        && data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120
+        && data.amount is number && data.amount > 0
+        && data.amountRepaid is number && data.amountRepaid >= 0 && data.amountRepaid <= data.amount
+        && data.interestRate is number && data.interestRate >= 0 && data.interestRate <= 100
+        && data.termMonths is number && data.termMonths >= 1 && data.termMonths <= 60
+        && data.aiScore is number && data.aiScore >= 0 && data.aiScore <= 100
+        && (!('guarantorNames' in data) || (data.guarantorNames is string && data.guarantorNames.size() <= 240))
+        && data.purpose is string && data.purpose.size() <= 240
+        && data.dueDate is string && data.dueDate.size() <= 20
+        && data.status in ['ACTIVE', 'REPAID', 'REJECTED']
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWelfareClaim(data) {
+      return data.keys().hasAll(['memberId', 'memberName', 'category', 'amount', 'description', 'status', 'reference', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['memberId', 'memberName', 'category', 'amount', 'description', 'status', 'reference', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.memberId)
+        && data.memberName is string && data.memberName.size() >= 1 && data.memberName.size() <= 120
+        && data.category in ['Hospital', 'Funeral', 'Maternity', 'Emergency']
+        && data.amount is number && data.amount > 0
+        && data.description is string && data.description.size() >= 3 && data.description.size() <= 500
+        && data.status in ['PENDING', 'APPROVED', 'DISBURSED', 'REJECTED']
+        && data.reference is string && data.reference.size() <= 48
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMeeting(data) {
+      return data.keys().hasAll(['title', 'scheduledDate', 'location', 'fineLate', 'fineAbsent', 'attendeeCount', 'finesTotal', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'scheduledDate', 'location', 'agenda', 'fineLate', 'fineAbsent', 'attendeeCount', 'finesTotal', 'status', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.scheduledDate is string && data.scheduledDate.size() <= 20
+        && data.location is string && data.location.size() <= 160
+        && (!('agenda' in data) || (data.agenda is string && data.agenda.size() <= 600))
+        && data.fineLate is number && data.fineLate >= 0
+        && data.fineAbsent is number && data.fineAbsent >= 0
+        && data.attendeeCount is number && data.attendeeCount >= 0
+        && data.finesTotal is number && data.finesTotal >= 0
+        && data.status in ['SCHEDULED', 'COMPLETED']
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLiteracyModule(data) {
+      return data.keys().hasAll(['title', 'track', 'summary', 'durationMinutes', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['title', 'track', 'summary', 'facilitator', 'durationMinutes', 'createdBy', 'createdAt'])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.track in ['Resource Pooling', 'Investing', 'Credit & Loans', 'Bookkeeping', 'Welfare Planning']
+        && data.summary is string && data.summary.size() >= 3 && data.summary.size() <= 800
+        && (!('facilitator' in data) || (data.facilitator is string && data.facilitator.size() <= 120))
+        && data.durationMinutes is number && data.durationMinutes >= 5 && data.durationMinutes <= 600
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLiteracyProgress(data) {
+      return data.keys().hasAll(['moduleId', 'chamaId', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['moduleId', 'chamaId', 'status', 'notes', 'updatedAt'])
+        && isValidId(data.moduleId)
+        && isValidId(data.chamaId)
+        && data.status in ['IN_PROGRESS', 'COMPLETED']
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResearchStudy(data) {
+      return data.keys().hasAll(['title', 'theme', 'region', 'sampleSize', 'keyFinding', 'recordedBy', 'createdAt'])
+        && data.keys().hasOnly(['title', 'theme', 'region', 'sampleSize', 'repaymentRatePct', 'mobileMoneyUsagePct', 'keyFinding', 'recommendation', 'recordedBy', 'createdAt'])
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
+        && data.theme in ['Savings Behavior', 'Credit Risk', 'Digital Payments', 'Welfare Resilience', 'Gender & Youth Access']
+        && data.region is string && data.region.size() >= 2 && data.region.size() <= 100
+        && data.sampleSize is number && data.sampleSize >= 1
+        && (!('repaymentRatePct' in data) || (data.repaymentRatePct is number && data.repaymentRatePct >= 0 && data.repaymentRatePct <= 100))
+        && (!('mobileMoneyUsagePct' in data) || (data.mobileMoneyUsagePct is number && data.mobileMoneyUsagePct >= 0 && data.mobileMoneyUsagePct <= 100))
+        && data.keyFinding is string && data.keyFinding.size() >= 5 && data.keyFinding.size() <= 1000
+        && (!('recommendation' in data) || (data.recommendation is string && data.recommendation.size() <= 600))
+        && data.recordedBy is string && data.recordedBy.size() >= 1 && data.recordedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    // --- User Private Collections (PII Isolation) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isValidId(userId) && isVerified() && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(userId) && isVerified() && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone']);
+      allow delete: if false;
+
+      match /chamaMemberships/{chamaId} {
+        allow get: if isValidId(userId) && isValidId(chamaId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(chamaId) && isVerified() && isOwner(userId)
+          && isValidUserMembership(incoming())
+          && incoming().chamaId == chamaId
+          && incoming().joinedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(chamaId) && isVerified() && isOwner(userId)
+          && isValidUserMembership(incoming())
+          && incoming().chamaId == existing().chamaId
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['chamaName', 'role', 'county']);
+        allow delete: if isValidId(userId) && isValidId(chamaId) && isOwner(userId);
+      }
+
+      match /literacyProgress/{progressId} {
+        allow get: if isValidId(userId) && isValidId(progressId) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(progressId) && isVerified() && isOwner(userId)
+          && isValidLiteracyProgress(incoming())
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(progressId) && isVerified() && isOwner(userId)
+          && isValidLiteracyProgress(incoming())
+          && incoming().moduleId == existing().moduleId
+          && incoming().chamaId == existing().chamaId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']);
+        allow delete: if false;
+      }
+    }
+
+    // --- Invite Codes (Direct Lookup Only — No Enumeration) ---
+    match /inviteCodes/{code} {
+      allow get: if isSignedIn() && isValidCode(code);
+      allow list: if false;
+      allow create: if isValidCode(code) && isVerified()
+        && isValidInviteCode(incoming())
+        && incoming().code == code
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidCode(code) && isVerified()
+        && isValidInviteCode(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().code == existing().code
+        && incoming().chamaId == existing().chamaId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['active', 'chamaName']);
+      allow delete: if false;
+    }
+
+    // --- Multi-Tenant Chama Workspaces ---
+    match /chamas/{chamaId} {
+      allow get: if isValidId(chamaId) && isChamaMember(chamaId);
+      allow list: if false;
+      allow create: if isValidId(chamaId) && isVerified()
+        && isValidChama(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(chamaId) && isVerified()
+        && isValidChama(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().inviteCode == existing().inviteCode
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'county', 'paybill', 'accountCode', 'monthlyTarget', 'welfareTarget', 'updatedAt']);
+      allow delete: if false;
+
+      match /members/{memberId} {
+        allow get: if isValidId(chamaId) && isValidId(memberId) && (isOwner(memberId) || isChamaMember(chamaId));
+        allow list: if isChamaMember(chamaId);
+        allow create: if isValidId(chamaId) && isValidId(memberId) && isVerified()
+          && isValidChamaMember(incoming())
+          && incoming().memberId == memberId
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && (
+            (memberId == request.auth.uid && incoming().role == 'Chairperson' && getAfter(/databases/$(database)/documents/chamas/$(chamaId)).data.ownerId == request.auth.uid)
+            || (memberId == request.auth.uid && incoming().role == 'Member' && hasValidJoinInvite(chamaId, incoming()))
+            || isChamaMember(chamaId)
+          );
+        allow update: if isValidId(chamaId) && isValidId(memberId) && isVerified()
+          && isValidChamaMember(incoming())
+          && isChamaOwner(chamaId)
+          && incoming().memberId == existing().memberId
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'role', 'monthlyTarget', 'status']);
+        allow delete: if false;
+      }
+
+      match /contributions/{contributionId} {
+        allow get: if isValidId(chamaId) && isValidId(contributionId) && isChamaMember(chamaId);
+        allow list: if isChamaMember(chamaId);
+        allow create: if isValidId(chamaId) && isValidId(contributionId) && isVerified()
+          && isValidContribution(incoming())
+          && incoming().recordedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && isChamaMember(chamaId);
+        allow update: if isValidId(chamaId) && isValidId(contributionId) && isVerified()
+          && isValidContribution(incoming())
+          && isChamaMember(chamaId)
+          && incoming().recordedBy == existing().recordedBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'status', 'note', 'reference']);
+        allow delete: if false;
+      }
+
+      match /merryGoRound/{entryId} {
+        allow get: if isValidId(chamaId) && isValidId(entryId) && isChamaMember(chamaId);
+        allow list: if isChamaMember(chamaId);
+        allow create: if isValidId(chamaId) && isValidId(entryId) && isVerified()
+          && isValidMerryGoRound(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isChamaMember(chamaId);
+        allow update: if isValidId(chamaId) && isValidId(entryId) && isVerified()
+          && isValidMerryGoRound(incoming())
+          && isChamaMember(chamaId)
+          && existing().status != 'DISBURSED'
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['position', 'status', 'reference', 'scheduledDate', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /loans/{loanId} {
+        allow get: if isValidId(chamaId) && isValidId(loanId) && isChamaMember(chamaId);
+        allow list: if isChamaMember(chamaId);
+        allow create: if isValidId(chamaId) && isValidId(loanId) && isVerified()
+          && isValidLoan(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isChamaMember(chamaId);
+        allow update: if isValidId(chamaId) && isValidId(loanId) && isVerified()
+          && isValidLoan(incoming())
+          && isChamaMember(chamaId)
+          && existing().status == 'ACTIVE'
+          && incoming().amount == existing().amount
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['amountRepaid', 'status', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /welfareClaims/{claimId} {
+        allow get: if isValidId(chamaId) && isValidId(claimId) && isChamaMember(chamaId);
+        allow list: if isChamaMember(chamaId);
+        allow create: if isValidId(chamaId) && isValidId(claimId) && isVerified()
+          && isValidWelfareClaim(incoming())
+          && incoming().status == 'PENDING'
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isChamaMember(chamaId);
+        allow update: if isValidId(chamaId) && isValidId(claimId) && isVerified()
+          && isValidWelfareClaim(incoming())
+          && isChamaMember(chamaId)
+          && existing().status in ['PENDING', 'APPROVED']
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reference', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /meetings/{meetingId} {
+        allow get: if isValidId(chamaId) && isValidId(meetingId) && isChamaMember(chamaId);
+        allow list: if isChamaMember(chamaId);
+        allow create: if isValidId(chamaId) && isValidId(meetingId) && isVerified()
+          && isValidMeeting(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isChamaMember(chamaId);
+        allow update: if isValidId(chamaId) && isValidId(meetingId) && isVerified()
+          && isValidMeeting(incoming())
+          && isChamaMember(chamaId)
+          && incoming().createdBy == existing().createdBy
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['attendeeCount', 'finesTotal', 'status', 'agenda', 'updatedAt']);
+        allow delete: if false;
+      }
+
+      match /literacyModules/{moduleId} {
+        allow get: if isValidId(chamaId) && isValidId(moduleId) && isChamaMember(chamaId);
+        allow list: if isChamaMember(chamaId);
+        allow create: if isValidId(chamaId) && isValidId(moduleId) && isVerified()
+          && isValidLiteracyModule(incoming())
+          && incoming().createdBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && isChamaMember(chamaId);
+        allow update: if false;
+        allow delete: if isValidId(chamaId) && isValidId(moduleId) && isChamaOwner(chamaId);
+      }
+
+      match /researchStudies/{studyId} {
+        allow get: if isValidId(chamaId) && isValidId(studyId) && isChamaMember(chamaId);
+        allow list: if isChamaMember(chamaId);
+        allow create: if isValidId(chamaId) && isValidId(studyId) && isVerified()
+          && isValidResearchStudy(incoming())
+          && incoming().recordedBy == request.auth.uid
+          && incoming().createdAt == request.time
+          && isChamaMember(chamaId);
+        allow update: if false;
+        allow delete: if isValidId(chamaId) && isValidId(studyId) && isChamaOwner(chamaId);
+      }
+    }
+  }
+}
